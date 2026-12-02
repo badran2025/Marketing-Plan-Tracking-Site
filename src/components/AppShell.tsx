@@ -1,117 +1,80 @@
 "use client";
-
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  CheckCircle2,
-  ClipboardList,
-  LayoutDashboard,
-  LogOut,
-  MapPin,
-  Settings,
-  ShieldCheck,
-} from "lucide-react";
-import { ROLE_LABELS_AR } from "@/lib/constants";
+import { useEffect, useState } from "react";
+import { Bell, LogOut } from "lucide-react";
+import { ROLE_LABELS, ROLE_TABS } from "@/lib/constants";
 import type { UserRole } from "@/db/schema";
+import { api } from "./ui";
 
-export interface NavUser {
-  id: number;
-  username: string;
-  nameAr: string;
-  role: UserRole;
-  canApprove: boolean;
-  approvalLevel: string;
-}
+export interface NavUser { id: number; nameAr: string; role: UserRole }
 
-export function AppShell({
-  user,
-  children,
-}: {
-  user: NavUser;
-  children: React.ReactNode;
-}) {
-  const pathname = usePathname();
+type Notif = { id: number; titleAr: string; bodyAr: string; link: string | null; isRead: boolean; createdAt: string };
+
+export function AppShell({ user, children }: { user: NavUser; children: React.ReactNode }) {
+  const path = usePathname();
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [notifs, setNotifs] = useState<Notif[]>([]);
+  const [unread, setUnread] = useState(0);
+  const seeAll = user.role === "system_admin" || user.role === "admin_manager";
 
-  const navItems = [
-    { href: "/", label: "لوحة المتابعة", icon: LayoutDashboard, show: true },
-    { href: "/tasks", label: "جدول المهام والاعتماد", icon: ClipboardList, show: true },
-    {
-      href: "/approvals",
-      label: "بانتظار الاعتماد",
-      icon: CheckCircle2,
-      show: user.canApprove || user.role === "system_admin",
-    },
-    { href: "/branches", label: "الفروع (10)", icon: MapPin, show: true },
-    {
-      href: "/settings",
-      label: "الإدارة والإعدادات",
-      icon: Settings,
-      show: user.role === "system_admin" || user.role === "admin_manager",
-    },
-  ].filter((item) => item.show);
+  useEffect(() => {
+    api<{ notifications: Notif[]; unread: number }>("/api/notifications").then((d) => {
+      setNotifs(d.notifications ?? []);
+      setUnread(d.unread ?? 0);
+    });
+  }, [path]);
 
-  async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
-  }
+  const nav = [
+    { href: "/", label: "اللوحة" },
+    { href: "/tasks", label: "مهامي" },
+    { href: "/approvals", label: "الاعتماد" },
+    { href: "/weekly", label: "تسليمات الأحد" },
+    ...(seeAll ? ROLE_TABS.map((t) => ({ href: `/roles/${t.slug}`, label: ROLE_LABELS[t.role] })) : ROLE_TABS.filter((t) => t.role === user.role).map((t) => ({ href: `/roles/${t.slug}`, label: "تاب دوري" }))),
+    { href: "/branches", label: "الفروع" },
+    ...(seeAll ? [{ href: "/admin", label: "الإدارة" }] : []),
+  ];
 
   return (
-    <div className="min-h-screen bg-[#f7f8fa] flex flex-col">
-      {/* Compact Full-Width Top Navigation Bar (maximizes horizontal workspace) */}
-      <header className="bg-[#0e2e36] text-white border-b border-white/10 sticky top-0 z-30">
-        <div className="w-full px-3 md:px-5 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <Link href="/" className="shrink-0">
-              <div className="text-sm font-bold leading-tight">مغسلة كلين</div>
-              <div className="text-[10px] text-teal-200">خطة جوجل · ديسمبر 2026</div>
-            </Link>
-
-            <nav className="flex items-center gap-1 overflow-x-auto">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                      active
-                        ? "bg-[#125b60] text-white shadow-sm"
-                        : "text-slate-200 hover:bg-white/10"
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="hidden sm:block text-left">
-              <div className="text-xs font-semibold">{user.nameAr}</div>
-              <div className="text-[10px] text-teal-200 flex items-center justify-end gap-1">
-                {user.canApprove && <ShieldCheck className="w-3 h-3" />}
-                <span>{ROLE_LABELS_AR[user.role]}</span>
-              </div>
-            </div>
-            <button
-              onClick={handleLogout}
-              title="تسجيل الخروج"
-              className="flex items-center gap-1 text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">خروج</span>
+    <div className="min-h-screen bg-slate-50">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0e2e36] text-white">
+        <div className="flex h-12 items-center gap-3 px-3">
+          <Link href="/" className="shrink-0 text-sm font-bold">مغسلة كلين · خطة جوجل</Link>
+          <nav className="flex flex-1 items-center gap-1 overflow-x-auto">
+            {nav.map((n) => (
+              <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold ${path === n.href || (n.href !== "/" && path.startsWith(n.href)) ? "bg-teal-700" : "text-slate-200 hover:bg-white/10"}`}>
+                {n.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="relative">
+            <button onClick={() => { setOpen(!open); if (!open && unread) { api("/api/notifications", { method: "POST" }); setUnread(0); } }} className="relative rounded-lg p-1.5 hover:bg-white/10" aria-label="الإشعارات">
+              <Bell className="h-4 w-4" />
+              {unread > 0 && <span className="absolute -top-0.5 -left-0.5 rounded-full bg-red-500 px-1 text-[9px] font-bold">{unread}</span>}
             </button>
+            {open && (
+              <div className="absolute left-0 mt-2 max-h-96 w-80 overflow-y-auto rounded-xl border bg-white p-2 text-slate-800 shadow-xl">
+                {notifs.length === 0 && <div className="p-3 text-xs text-slate-500">لا توجد إشعارات</div>}
+                {notifs.map((n) => (
+                  <Link key={n.id} href={n.link || "/"} onClick={() => setOpen(false)} className={`block rounded-lg p-2 text-xs hover:bg-slate-50 ${n.isRead ? "" : "bg-amber-50"}`}>
+                    <div className="font-semibold">{n.titleAr}</div>
+                    <div className="whitespace-pre-line text-slate-500">{n.bodyAr}</div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
+          <div className="hidden text-left text-[11px] sm:block">
+            <div className="font-semibold">{user.nameAr}</div>
+            <div className="text-teal-200">{ROLE_LABELS[user.role]}</div>
+          </div>
+          <button onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); router.push("/login"); router.refresh(); }} className="rounded-lg p-1.5 hover:bg-white/10" aria-label="خروج">
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </header>
-
-      {/* Full-Width Content Area */}
-      <main className="flex-1 w-full px-3 md:px-5 py-4">{children}</main>
+      <main className="px-3 py-4 md:px-5">{children}</main>
     </div>
   );
 }

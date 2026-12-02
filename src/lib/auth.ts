@@ -1,86 +1,42 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import { getDb } from "@/db";
-import { users, type ApprovalLevel, type UserRole } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { getDb } from "@/db";
+import { users, type UserRole } from "@/db/schema";
 
-const COOKIE_NAME = "kleen_session";
-
-function getSecretKey() {
-  const secret = process.env.AUTH_SECRET || "kleen-dev-secret-change-in-production-32chars";
-  return new TextEncoder().encode(secret);
-}
+const COOKIE = "kleen_session";
+const key = () => new TextEncoder().encode(process.env.AUTH_SECRET || "kleen-dev-secret-change-in-production-32chars");
 
 export interface SessionUser {
   id: number;
   username: string;
   nameAr: string;
-  email: string;
-  phone: string;
   role: UserRole;
   branchId: number | null;
-  deliveryCode: string;
-  canApprove: boolean;
-  approvalLevel: ApprovalLevel;
 }
 
-export async function createSessionToken(userId: number): Promise<string> {
-  return new SignJWT({ userId })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("30d")
-    .sign(getSecretKey());
+export async function createSession(userId: number) {
+  const token = await new SignJWT({ userId }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("30d").sign(key());
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30 });
 }
 
-export async function setSessionCookie(token: string) {
-  const cookieStore = await cookies();
-  cookieStore.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 30,
-  });
-}
-
-export async function clearSessionCookie() {
-  const cookieStore = await cookies();
-  cookieStore.delete(COOKIE_NAME);
+export async function clearSession() {
+  (await cookies()).delete(COOKIE);
 }
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get(COOKIE_NAME)?.value;
+    const token = (await cookies()).get(COOKIE)?.value;
     if (!token) return null;
-
-    const { payload } = await jwtVerify(token, getSecretKey());
-    const userId = Number(payload.userId);
-    if (!userId) return null;
-
+    const { payload } = await jwtVerify(token, key());
     const db = await getDb();
-    const rows = await db
-      .select()
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-
-    const user = rows[0];
-    if (!user || !user.isActive) return null;
-
-    return {
-      id: user.id,
-      username: user.username,
-      nameAr: user.nameAr,
-      email: user.email || "",
-      phone: user.phone || "",
-      role: user.role,
-      branchId: user.branchId ?? null,
-      deliveryCode: user.deliveryCode || "",
-      canApprove: user.canApprove,
-      approvalLevel: user.approvalLevel,
-    };
+    const [u] = await db.select().from(users).where(eq(users.id, Number(payload.userId))).limit(1);
+    if (!u || !u.isActive) return null;
+    return { id: u.id, username: u.username, nameAr: u.nameAr, role: u.role, branchId: u.branchId ?? null };
   } catch {
     return null;
   }
 }
+
+/** roles that see everything */
+export const isSeeAll = (u: { role: UserRole }) => u.role === "system_admin" || u.role === "admin_manager";

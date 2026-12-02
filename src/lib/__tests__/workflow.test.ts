@@ -1,112 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { canTransitionTaskStatus, isTaskOverdue } from "../workflow";
-import { planDateSchema, saudiMobileSchema } from "../validation";
+import { checkTransition, missingForSubmit, isOverdue } from "../workflow";
+import { dueDatesFor } from "../schedule";
 
-describe("Task Status Workflow & Two-Tier Approval", () => {
-  const staffActor = { id: 1, role: "branch_staff" as const, canApprove: false, approvalLevel: "none" as const };
-  const marketingApprover = { id: 2, role: "marketing_manager" as const, canApprove: true, approvalLevel: "initial" as const };
-  const adminApprover = { id: 3, role: "admin_manager" as const, canApprove: true, approvalLevel: "final" as const };
+const task = (status: any) => ({ status, templateRole: "customer_service" as const, ownerUserId: 5, approverUserId: 9 });
 
-  it("allows owner to start and submit with evidence", () => {
-    const start = canTransitionTaskStatus({
-      from: "not_started",
-      to: "in_progress",
-      actor: staffActor,
-      taskRole: "branch_staff",
-    });
-    expect(start.allowed).toBe(true);
-
-    const submitNoEvidence = canTransitionTaskStatus({
-      from: "in_progress",
-      to: "submitted",
-      actor: staffActor,
-      taskRole: "branch_staff",
-    });
-    expect(submitNoEvidence.allowed).toBe(false);
-
-    const submitWithEvidence = canTransitionTaskStatus({
-      from: "in_progress",
-      to: "submitted",
-      actor: staffActor,
-      taskRole: "branch_staff",
-      evidenceNotes: "تم تسليم 12 تقييم",
-    });
-    expect(submitWithEvidence.allowed).toBe(true);
+describe("workflow", () => {
+  it("owner can submit but not approve", () => {
+    expect(checkTransition({ to: "submitted", actor: { id: 5, role: "customer_service" }, task: task("in_progress") }).ok).toBe(true);
+    expect(checkTransition({ to: "approved", actor: { id: 5, role: "customer_service" }, task: task("submitted") }).ok).toBe(false);
   });
-
-  it("prevents non-approver from approving or closing", () => {
-    const res = canTransitionTaskStatus({
-      from: "submitted",
-      to: "approved_closed",
-      actor: staffActor,
-      taskRole: "branch_staff",
-    });
-    expect(res.allowed).toBe(false);
+  it("only the named approver approves", () => {
+    expect(checkTransition({ to: "approved", actor: { id: 9, role: "admin_manager" }, task: task("submitted") }).ok).toBe(true);
+    expect(checkTransition({ to: "approved", actor: { id: 8, role: "admin_manager" }, task: task("submitted") }).ok).toBe(false);
+    expect(checkTransition({ to: "approved", actor: { id: 1, role: "system_admin" }, task: task("submitted") }).ok).toBe(true);
   });
-
-  it("enforces initial approval by Marketing Manager and final approval by Admin Manager", () => {
-    const initial = canTransitionTaskStatus({
-      from: "submitted",
-      to: "initial_approved",
-      actor: marketingApprover,
-      taskRole: "branch_staff",
-    });
-    expect(initial.allowed).toBe(true);
-
-    const marketingFinal = canTransitionTaskStatus({
-      from: "initial_approved",
-      to: "approved_closed",
-      actor: marketingApprover,
-      taskRole: "branch_staff",
-    });
-    expect(marketingFinal.allowed).toBe(false);
-
-    const adminFinal = canTransitionTaskStatus({
-      from: "initial_approved",
-      to: "approved_closed",
-      actor: adminApprover,
-      taskRole: "branch_staff",
-    });
-    expect(adminFinal.allowed).toBe(true);
+  it("cannot approve before submit; return needs comment", () => {
+    expect(checkTransition({ to: "approved", actor: { id: 9, role: "admin_manager" }, task: task("in_progress") }).ok).toBe(false);
+    expect(checkTransition({ to: "returned", actor: { id: 9, role: "admin_manager" }, task: task("submitted") }).ok).toBe(false);
+    expect(checkTransition({ to: "returned", actor: { id: 9, role: "admin_manager" }, task: task("submitted"), comment: "ناقص" }).ok).toBe(true);
   });
-
-  it("requires mandatory comment when returning for correction", () => {
-    const noComment = canTransitionTaskStatus({
-      from: "submitted",
-      to: "returned_for_correction",
-      actor: marketingApprover,
-      taskRole: "branch_staff",
-    });
-    expect(noComment.allowed).toBe(false);
-
-    const withComment = canTransitionTaskStatus({
-      from: "submitted",
-      to: "returned_for_correction",
-      actor: marketingApprover,
-      taskRole: "branch_staff",
-      comment: "يرجى إرفاق صورة الكرت",
-    });
-    expect(withComment.allowed).toBe(true);
+  it("blocked needs reason; approved is final", () => {
+    expect(checkTransition({ to: "blocked", actor: { id: 5, role: "customer_service" }, task: task("in_progress") }).ok).toBe(false);
+    expect(checkTransition({ to: "in_progress", actor: { id: 5, role: "customer_service" }, task: task("approved") }).ok).toBe(false);
   });
-
-  it("computes overdue correctly", () => {
-    expect(isTaskOverdue("2026-12-03", "in_progress", "2026-12-05")).toBe(true);
-    expect(isTaskOverdue("2026-12-03", "approved_closed", "2026-12-05")).toBe(false);
-    expect(isTaskOverdue("2026-12-06", "in_progress", "2026-12-05")).toBe(false);
+  it("submission requires the exact links and fields", () => {
+    const links = [{ key: "sheet", label: "شيت الردود" }];
+    const fields = [{ key: "n", label: "العدد", type: "number" as const }];
+    expect(missingForSubmit({ links, fields, linkValues: {}, formData: {} }).length).toBe(2);
+    expect(missingForSubmit({ links, fields, linkValues: { sheet: "not a url" }, formData: { n: 3 } })[0]).toContain("غير صحيح");
+    expect(missingForSubmit({ links, fields, linkValues: { sheet: "https://x.co/a" }, formData: { n: 0 } })).toEqual([]);
+  });
+  it("overdue", () => {
+    expect(isOverdue("2026-12-05", "in_progress", "2026-12-06")).toBe(true);
+    expect(isOverdue("2026-12-05", "approved", "2026-12-06")).toBe(false);
   });
 });
 
-describe("Validation Schemas", () => {
-  it("validates Saudi mobile numbers", () => {
-    expect(saudiMobileSchema.safeParse("0551234567").success).toBe(true);
-    expect(saudiMobileSchema.safeParse("+966551234567").success).toBe(true);
-    expect(saudiMobileSchema.safeParse("12345").success).toBe(false);
+describe("schedule", () => {
+  it("daily covers 2..31 Dec", () => {
+    expect(dueDatesFor({ recurrence: "daily" }).length).toBe(30);
   });
-
-  it("validates dates within Dec 2 - Dec 31, 2026", () => {
-    expect(planDateSchema.safeParse("2026-12-02").success).toBe(true);
-    expect(planDateSchema.safeParse("2026-12-31").success).toBe(true);
-    expect(planDateSchema.safeParse("2026-12-01").success).toBe(false);
-    expect(planDateSchema.safeParse("2027-01-01").success).toBe(false);
+  it("weekly sundays and neighbours", () => {
+    expect(dueDatesFor({ recurrence: "weekly_sunday" })).toEqual(["2026-12-06", "2026-12-13", "2026-12-20", "2026-12-27"]);
+    expect(dueDatesFor({ recurrence: "weekly_saturday" })[0]).toBe("2026-12-05");
+    expect(dueDatesFor({ recurrence: "monday_after_sunday" })[3]).toBe("2026-12-28");
+    expect(dueDatesFor({ recurrence: "event" })).toEqual([]);
   });
 });

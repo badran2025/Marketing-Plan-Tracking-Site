@@ -1,18 +1,17 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
-import { AppShell } from "@/components/AppShell";
-import { TasksClient } from "@/components/TasksClient";
+import { Page } from "@/lib/page";
+import { TaskTable } from "@/components/TaskTable";
 
-export default async function ApprovalsPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-  if (!user.canApprove && user.role !== "system_admin") {
-    redirect("/");
-  }
-
+export const dynamic = "force-dynamic";
+export default function Approvals() {
   return (
-    <AppShell user={user}>
-      <TasksClient user={user} onlyApprovals />
-    </AppShell>
+    <Page>
+      {(u) => (
+        <>
+          <h1 className="mb-1 text-lg font-bold">مركز الاعتماد</h1>
+          <p className="mb-3 text-xs text-slate-500">المهام المسلَّمة بانتظار الاعتماد. يعتمد أو يرجع فقط المعتمد المحدد في كل مهمة.</p>
+          <TaskTable baseQuery={`status=submitted${u.role === "system_admin" ? "" : `&approver=${u.id}`}`} defaultScope="all" />
+        </>
+      )}
+    </Page>
   );
 }

@@ -1,17 +1,7 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
-import { AppShell } from "@/components/AppShell";
-import { DashboardClient } from "@/components/DashboardClient";
+import { Page } from "@/lib/page";
+import { Dashboard } from "@/components/Dashboard";
 
-export default async function HomePage() {
-  const user = await getCurrentUser();
-  if (!user) {
-    redirect("/login");
-  }
-
-  return (
-    <AppShell user={user}>
-      <DashboardClient user={user} />
-    </AppShell>
-  );
+export const dynamic = "force-dynamic";
+export default function Home() {
+  return <Page>{(u) => <Dashboard name={u.nameAr} />}</Page>;
 }

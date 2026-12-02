@@ -1,15 +1,7 @@
-import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
-import { AppShell } from "@/components/AppShell";
+import { Page } from "@/lib/page";
 import { BranchesClient } from "@/components/BranchesClient";
 
-export default async function BranchesPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
-
-  return (
-    <AppShell user={user}>
-      <BranchesClient user={user} />
-    </AppShell>
-  );
+export const dynamic = "force-dynamic";
+export default function Branches() {
+  return <Page>{(u) => <BranchesClient canEdit={["system_admin", "admin_manager", "marketing_manager", "operations_manager"].includes(u.role)} />}</Page>;
 }

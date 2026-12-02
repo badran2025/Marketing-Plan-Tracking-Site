@@ -1,175 +1,83 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { taskAttachments, taskHistory, tasks, users } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
-import { recordAuditLog } from "@/lib/audit";
+import { taskHistory, taskInstances, users } from "@/db/schema";
+import { fail, requireUser } from "@/lib/api";
+import { canReassign, canWorkOn } from "@/lib/workflow";
+import { getTaskDetail } from "@/lib/tasks";
+import { audit, notify } from "@/lib/audit";
+import { isSeeAll } from "@/lib/auth";
 
-export async function GET(
-  _req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-
-  const { id } = await context.params;
-  const taskId = Number(id);
-  if (!taskId) return NextResponse.json({ error: "معرف غير صالح" }, { status: 400 });
-
+export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  const a = await requireUser();
+  if ("res" in a) return a.res;
+  const id = Number((await params).id);
+  const d = await getTaskDetail(id);
+  if (!d) return fail("المهمة غير موجودة", 404);
+  const u = a.user;
+  const visible = isSeeAll(u) || d.tpl.role === u.role || d.tpl.followerRole === u.role || d.inst.ownerUserId === u.id || d.inst.approverUserId === u.id;
+  if (!visible) return fail("لا تملك صلاحية عرض هذه المهمة", 403);
   const db = await getDb();
-  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
-  if (!task) return NextResponse.json({ error: "المهمة غير موجودة" }, { status: 404 });
-
-  const [historyRows, attachmentRows, allUsers] = await Promise.all([
-    db
-      .select({
-        id: taskHistory.id,
-        fromStatus: taskHistory.fromStatus,
-        toStatus: taskHistory.toStatus,
-        comment: taskHistory.comment,
-        createdAt: taskHistory.createdAt,
-        actorName: users.nameAr,
-        actorRole: users.role,
-      })
-      .from(taskHistory)
-      .leftJoin(users, eq(taskHistory.actorUserId, users.id))
-      .where(eq(taskHistory.taskId, taskId))
-      .orderBy(desc(taskHistory.createdAt)),
-    db
-      .select({
-        id: taskAttachments.id,
-        fileName: taskAttachments.fileName,
-        mimeType: taskAttachments.mimeType,
-        sizeBytes: taskAttachments.sizeBytes,
-        createdAt: taskAttachments.createdAt,
-        uploaderName: users.nameAr,
-      })
-      .from(taskAttachments)
-      .leftJoin(users, eq(taskAttachments.uploadedBy, users.id))
-      .where(eq(taskAttachments.taskId, taskId))
-      .orderBy(desc(taskAttachments.createdAt)),
-    db
-      .select({
-        id: users.id,
-        nameAr: users.nameAr,
-        role: users.role,
-      })
-      .from(users),
-  ]);
-
+  const history = await db
+    .select({ id: taskHistory.id, from: taskHistory.fromStatus, to: taskHistory.toStatus, comment: taskHistory.comment, at: taskHistory.createdAt, by: users.nameAr })
+    .from(taskHistory)
+    .leftJoin(users, eq(users.id, taskHistory.actorUserId))
+    .where(eq(taskHistory.instanceId, id))
+    .orderBy(asc(taskHistory.createdAt));
+  const ctx = { status: d.inst.status, templateRole: d.tpl.role, ownerUserId: d.inst.ownerUserId, approverUserId: d.inst.approverUserId };
   return NextResponse.json({
-    task,
-    history: historyRows,
-    attachments: attachmentRows,
-    users: allUsers,
+    task: { ...d.inst, submittedAt: d.inst.submittedAt?.toISOString() ?? null, approvedAt: d.inst.approvedAt?.toISOString() ?? null },
+    template: d.tpl,
+    branchName: d.branchName,
+    ownerName: d.ownerName,
+    approverName: d.approverName,
+    history,
+    can: { work: canWorkOn(u, ctx), reassign: canReassign(u), approve: u.role === "system_admin" || u.id === d.inst.approverUserId },
   });
 }
 
-const patchTaskSchema = z.object({
+const patch = z.object({
+  linkValues: z.record(z.string(), z.string().max(1000)).optional(),
+  formData: z.record(z.string(), z.unknown()).optional(),
+  note: z.string().max(3000).optional(),
   ownerUserId: z.number().int().nullable().optional(),
+  approverUserId: z.number().int().nullable().optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  notes: z.string().max(2000).optional(),
-  evidenceNotes: z.string().max(2000).optional(),
-  evidenceUrl: z.string().max(500).optional(),
 });
 
-export async function PATCH(
-  req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const a = await requireUser();
+  if ("res" in a) return a.res;
+  const id = Number((await params).id);
+  const parsed = patch.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail("بيانات غير صحيحة");
+  const d = await getTaskDetail(id);
+  if (!d) return fail("المهمة غير موجودة", 404);
+  const u = a.user;
+  const body = parsed.data;
+  const set: Partial<typeof taskInstances.$inferInsert> = { updatedAt: new Date() };
 
-  const { id } = await context.params;
-  const taskId = Number(id);
-  if (!taskId) return NextResponse.json({ error: "معرف غير صالح" }, { status: 400 });
-
-  const body = await req.json();
-  const parsed = patchTaskSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+  const touchesAssignment = body.ownerUserId !== undefined || body.approverUserId !== undefined || body.dueDate !== undefined;
+  if (touchesAssignment) {
+    if (!canReassign(u)) return fail("تغيير المسؤول أو المعتمد أو الموعد متاح للمدير الإداري ومدير النظام فقط", 403);
+    if (body.ownerUserId !== undefined) set.ownerUserId = body.ownerUserId;
+    if (body.approverUserId !== undefined) set.approverUserId = body.approverUserId;
+    if (body.dueDate !== undefined) set.dueDate = body.dueDate;
   }
-
+  const touchesContent = body.linkValues !== undefined || body.formData !== undefined || body.note !== undefined;
+  if (touchesContent) {
+    const ctx = { status: d.inst.status, templateRole: d.tpl.role, ownerUserId: d.inst.ownerUserId, approverUserId: d.inst.approverUserId };
+    if (!canWorkOn(u, ctx)) return fail("لا تملك صلاحية التعديل على هذه المهمة", 403);
+    if (d.inst.status === "submitted" || d.inst.status === "approved") return fail("المهمة مُسلَّمة، لا يمكن تعديل بياناتها");
+    if (body.linkValues) set.linkValues = body.linkValues;
+    if (body.formData) set.formData = body.formData;
+    if (body.note !== undefined) set.note = body.note;
+  }
   const db = await getDb();
-  const [existing] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
-  if (!existing) return NextResponse.json({ error: "المهمة غير موجودة" }, { status: 404 });
-
-  const isManagerOrAdmin = ["system_admin", "admin_manager", "marketing_manager"].includes(user.role);
-  const isRoleOwner = user.role === existing.role;
-  if (!isManagerOrAdmin && !isRoleOwner) {
-    return NextResponse.json({ error: "لا تملك صلاحية تعديل هذه المهمة" }, { status: 403 });
-  }
-
-  const updateData: Record<string, unknown> = { updatedAt: new Date() };
-  if (parsed.data.ownerUserId !== undefined && isManagerOrAdmin) {
-    updateData.ownerUserId = parsed.data.ownerUserId;
-  }
-  if (parsed.data.dueDate !== undefined && isManagerOrAdmin) {
-    updateData.dueDate = parsed.data.dueDate;
-  }
-  if (parsed.data.notes !== undefined) updateData.notes = parsed.data.notes;
-  if (parsed.data.evidenceNotes !== undefined) updateData.evidenceNotes = parsed.data.evidenceNotes;
-  if (parsed.data.evidenceUrl !== undefined) updateData.evidenceUrl = parsed.data.evidenceUrl;
-
-  const [updated] = await db
-    .update(tasks)
-    .set(updateData)
-    .where(eq(tasks.id, taskId))
-    .returning();
-
-  await recordAuditLog({
-    actorUserId: user.id,
-    entityType: "task",
-    entityId: taskId,
-    action: "update_details",
-    oldValue: {
-      ownerUserId: existing.ownerUserId,
-      dueDate: existing.dueDate,
-    },
-    newValue: updateData,
-  });
-
-  return NextResponse.json({ task: updated });
-}
-
-export async function DELETE(
-  _req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-
-  const canDelete = [
-    "system_admin",
-    "admin_manager",
-    "marketing_manager",
-    "operations_manager",
-  ].includes(user.role);
-  if (!canDelete) {
-    return NextResponse.json({ error: "لا تملك صلاحية حذف المهام" }, { status: 403 });
-  }
-
-  const { id } = await context.params;
-  const taskId = Number(id);
-  if (!taskId) return NextResponse.json({ error: "معرف غير صالح" }, { status: 400 });
-
-  const db = await getDb();
-  const [existing] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
-  if (!existing) return NextResponse.json({ error: "المهمة غير موجودة" }, { status: 404 });
-
-  await db
-    .update(tasks)
-    .set({ isArchived: true, updatedAt: new Date() })
-    .where(eq(tasks.id, taskId));
-
-  await recordAuditLog({
-    actorUserId: user.id,
-    entityType: "task",
-    entityId: taskId,
-    action: "archive_delete",
-    oldValue: { code: existing.code, titleAr: existing.titleAr },
-  });
-
+  await db.update(taskInstances).set(set).where(and(eq(taskInstances.id, id)));
+  await audit({ actorUserId: u.id, entityType: "task", entityId: id, action: touchesAssignment ? "reassign" : "save", oldValue: { owner: d.inst.ownerUserId, approver: d.inst.approverUserId, due: d.inst.dueDate }, newValue: body });
+  if (body.ownerUserId) await notify(body.ownerUserId, "مهمة جديدة مسندة إليك", `${d.tpl.code} · ${d.tpl.titleAr}`, `/tasks?open=${id}`);
+  if (body.approverUserId) await notify(body.approverUserId, "تم تعيينك معتمدًا لمهمة", `${d.tpl.code} · ${d.tpl.titleAr}`, `/tasks?open=${id}`);
   return NextResponse.json({ ok: true });
 }

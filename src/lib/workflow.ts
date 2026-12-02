@@ -1,111 +1,95 @@
-import type { ApprovalLevel, TaskStatus, UserRole } from "@/db/schema";
+import type { TaskStatus, UserRole, LinkDef, FieldDef } from "@/db/schema";
 
-export interface WorkflowActor {
+export interface Actor {
   id: number;
   role: UserRole;
-  canApprove: boolean;
-  approvalLevel: ApprovalLevel;
+}
+export interface InstanceCtx {
+  status: TaskStatus;
+  templateRole: UserRole;
+  ownerUserId: number | null;
+  approverUserId: number | null;
 }
 
-export interface TransitionResult {
-  allowed: boolean;
-  reason?: string;
+const isAdmin = (a: Actor) => a.role === "system_admin";
+
+export function canWorkOn(actor: Actor, t: InstanceCtx): boolean {
+  return isAdmin(actor) || actor.role === "admin_manager" || actor.id === t.ownerUserId || actor.role === t.templateRole;
 }
 
-const OWNER_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
-  not_started: ["in_progress", "blocked"],
+/** Only the approver named on this task (or the system admin) may approve or return. */
+export function canApproveTask(actor: Actor, t: InstanceCtx): boolean {
+  return isAdmin(actor) || (t.approverUserId !== null && actor.id === t.approverUserId);
+}
+
+export function canReassign(actor: Actor): boolean {
+  return isAdmin(actor) || actor.role === "admin_manager";
+}
+
+const OWNER_NEXT: Record<TaskStatus, TaskStatus[]> = {
+  not_started: ["in_progress", "submitted", "blocked"],
   in_progress: ["submitted", "blocked"],
-  returned_for_correction: ["in_progress", "submitted", "blocked"],
+  returned: ["in_progress", "submitted", "blocked"],
   blocked: ["in_progress"],
   submitted: [],
-  under_review: [],
-  initial_approved: [],
-  approved_closed: [],
+  approved: [],
 };
 
-export function canTransitionTaskStatus(params: {
-  from: TaskStatus;
+export function checkTransition(p: {
   to: TaskStatus;
-  actor: WorkflowActor;
-  taskRole: UserRole;
+  actor: Actor;
+  task: InstanceCtx;
   comment?: string;
-  evidenceNotes?: string;
-  evidenceUrl?: string;
-}): TransitionResult {
-  const { from, to, actor, taskRole, comment, evidenceNotes, evidenceUrl } = params;
+  missing?: string[];
+}): { ok: true } | { ok: false; reason: string } {
+  const { to, actor, task, comment, missing } = p;
+  const from = task.status;
+  if (from === to) return { ok: false, reason: "الحالة الجديدة مطابقة للحالة الحالية" };
 
-  if (from === to) {
-    return { allowed: false, reason: "الحالة الجديدة مطابقة للحالة الحالية" };
+  if (to === "approved" || to === "returned") {
+    if (from !== "submitted") return { ok: false, reason: "لا يمكن الاعتماد أو الإرجاع قبل أن تُسلَّم المهمة" };
+    if (!canApproveTask(actor, task)) return { ok: false, reason: "فقط المعتمد المحدد لهذه المهمة يمكنه الاعتماد أو الإرجاع" };
+    if (to === "returned" && !comment?.trim()) return { ok: false, reason: "يجب كتابة سبب الإرجاع" };
+    return { ok: true };
   }
 
-  // Approval / review transitions: strictly restricted to users with canApprove
-  if (to === "under_review" || to === "initial_approved" || to === "approved_closed" || to === "returned_for_correction") {
-    if (!actor.canApprove && actor.role !== "system_admin") {
-      return { allowed: false, reason: "فقط المعتمد المخول يمكنه مراجعة أو اعتماد أو إرجاع المهمة" };
-    }
-
-    if (to === "returned_for_correction") {
-      if (!comment || !comment.trim()) {
-        return { allowed: false, reason: "يجب كتابة سبب الإرجاع للتعديل" };
-      }
-      if (!["submitted", "under_review", "initial_approved"].includes(from)) {
-        return { allowed: false, reason: "لا يمكن إرجاع مهمة لم تُسلّم بعد" };
-      }
-      return { allowed: true };
-    }
-
-    if (to === "under_review") {
-      if (from !== "submitted") {
-        return { allowed: false, reason: "يجب أن تكون المهمة في حالة تم التسليم أولاً" };
-      }
-      return { allowed: true };
-    }
-
-    if (to === "initial_approved") {
-      if (!["submitted", "under_review"].includes(from)) {
-        return { allowed: false, reason: "الاعتماد الأولي يتم للمهام المسلمة أو تحت المراجعة فقط" };
-      }
-      if (actor.approvalLevel !== "initial" && actor.approvalLevel !== "both" && actor.role !== "system_admin") {
-        return { allowed: false, reason: "الاعتماد الأولي مخصص لمدير التسويق أو من يملك صلاحية الاعتماد الأولي" };
-      }
-      return { allowed: true };
-    }
-
-    if (to === "approved_closed") {
-      if (!["submitted", "under_review", "initial_approved"].includes(from)) {
-        return { allowed: false, reason: "لا يمكن اعتماد وإغلاق مهمة قبل تسليمها" };
-      }
-      if (actor.approvalLevel !== "final" && actor.approvalLevel !== "both" && actor.role !== "system_admin") {
-        return { allowed: false, reason: "الاعتماد النهائي وإغلاق المهمة مخصص للمدير الإداري أو المعتمد النهائي" };
-      }
-      return { allowed: true };
-    }
-  }
-
-  // Owner / Admin transitions
-  const isOwnerRole = actor.role === taskRole || actor.role === "system_admin" || actor.role === "admin_manager";
-  if (!isOwnerRole) {
-    return { allowed: false, reason: "لا تملك صلاحية تعديل مهام هذا الدور" };
-  }
-
-  const allowedTargets = OWNER_TRANSITIONS[from] || [];
-  if (!allowedTargets.includes(to)) {
-    return { allowed: false, reason: `لا يمكن الانتقال من ${from} إلى ${to}` };
-  }
-
-  if (to === "submitted" && !evidenceNotes?.trim() && !evidenceUrl?.trim()) {
-    return { allowed: false, reason: "يجب إرفاق دليل أو ملاحظات الإنجاز عند التسليم" };
-  }
-
-  if (to === "blocked" && !comment?.trim()) {
-    return { allowed: false, reason: "يجب توضيح سبب التوقف (العائق)" };
-  }
-
-  return { allowed: true };
+  if (!canWorkOn(actor, task)) return { ok: false, reason: "لا تملك صلاحية التنفيذ على هذه المهمة" };
+  if (!OWNER_NEXT[from].includes(to)) return { ok: false, reason: "هذا الانتقال غير مسموح من الحالة الحالية" };
+  if (to === "blocked" && !comment?.trim()) return { ok: false, reason: "يجب توضيح سبب التوقف" };
+  if (to === "submitted" && missing && missing.length) return { ok: false, reason: `ناقص في التسليم: ${missing.join("، ")}` };
+  return { ok: true };
 }
 
-export function isTaskOverdue(dueDate: string, status: TaskStatus, todayRiyadh: string): boolean {
-  if (status === "approved_closed") return false;
-  if (!dueDate) return false;
-  return dueDate < todayRiyadh;
+export function isUrl(v: string): boolean {
+  try {
+    const u = new URL(v.trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** What is missing from a submission, based on the template's required links and fields. */
+export function missingForSubmit(p: {
+  links: LinkDef[];
+  fields: FieldDef[];
+  linkValues: Record<string, string>;
+  formData: Record<string, unknown>;
+}): string[] {
+  const out: string[] = [];
+  for (const l of p.links) {
+    const v = (p.linkValues[l.key] || "").trim();
+    if (l.required !== false && !v) out.push(`رابط: ${l.label}`);
+    else if (v && !isUrl(v)) out.push(`رابط غير صحيح: ${l.label}`);
+  }
+  for (const f of p.fields) {
+    const v = p.formData[f.key];
+    const empty = v === undefined || v === null || v === "" || (f.type === "checkbox" && v !== true);
+    if (f.required !== false && empty) out.push(f.label);
+  }
+  return out;
+}
+
+export function isOverdue(dueDate: string, status: TaskStatus, today: string): boolean {
+  return status !== "approved" && dueDate < today;
 }

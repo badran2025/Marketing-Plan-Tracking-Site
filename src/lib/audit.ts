@@ -1,21 +1,13 @@
 import { getDb } from "@/db";
-import { auditLogs } from "@/db/schema";
+import { auditLogs, notifications } from "@/db/schema";
 
-export async function recordAuditLog(params: {
-  actorUserId: number | null;
-  entityType: string;
-  entityId: string | number;
-  action: string;
-  oldValue?: unknown;
-  newValue?: unknown;
-}) {
+export async function audit(p: { actorUserId: number | null; entityType: string; entityId: string | number; action: string; oldValue?: unknown; newValue?: unknown }) {
   const db = await getDb();
-  await db.insert(auditLogs).values({
-    actorUserId: params.actorUserId,
-    entityType: params.entityType,
-    entityId: String(params.entityId),
-    action: params.action,
-    oldValue: params.oldValue ?? null,
-    newValue: params.newValue ?? null,
-  });
+  await db.insert(auditLogs).values({ actorUserId: p.actorUserId, entityType: p.entityType, entityId: String(p.entityId), action: p.action, oldValue: p.oldValue ?? null, newValue: p.newValue ?? null });
+}
+
+export async function notify(userId: number | null | undefined, titleAr: string, bodyAr = "", link = "/") {
+  if (!userId) return;
+  const db = await getDb();
+  await db.insert(notifications).values({ userId, titleAr, bodyAr, link });
 }

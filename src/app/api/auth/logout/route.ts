@@ -1,17 +1,7 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie, getCurrentUser } from "@/lib/auth";
-import { recordAuditLog } from "@/lib/audit";
+import { clearSession } from "@/lib/auth";
 
 export async function POST() {
-  const user = await getCurrentUser();
-  if (user) {
-    await recordAuditLog({
-      actorUserId: user.id,
-      entityType: "auth",
-      entityId: user.id,
-      action: "logout",
-    });
-  }
-  await clearSessionCookie();
+  await clearSession();
   return NextResponse.json({ ok: true });
 }

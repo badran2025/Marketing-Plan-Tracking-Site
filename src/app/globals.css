@@ -1,12 +1,6 @@
 @import url("https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
-:root {
-  --kleen-navy: #0e2e36;
-  --kleen-teal: #125b60;
-  --kleen-mint: #e8f4f4;
-}
-
 body {
   font-family: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
   background-color: #f8fafc;

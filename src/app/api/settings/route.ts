@@ -1,67 +1,30 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { settings } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
-import { recordAuditLog } from "@/lib/audit";
-
-const updateSettingSchema = z.object({
-  key: z.string().min(1),
-  value: z.unknown(),
-});
+import { fail, requireUser } from "@/lib/api";
+import { audit } from "@/lib/audit";
 
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-  }
-
+  const a = await requireUser();
+  if ("res" in a) return a.res;
   const db = await getDb();
-  const rows = await db.select().from(settings);
-  return NextResponse.json({ settings: rows });
+  return NextResponse.json({ settings: await db.select().from(settings) });
 }
 
-export async function PATCH(req: Request) {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-  }
-  if (user.role !== "system_admin") {
-    return NextResponse.json({ error: "تعديل الإعدادات مقتصر على مدير النظام فقط" }, { status: 403 });
-  }
+const schema = z.object({ key: z.string().min(1), value: z.number().nonnegative().nullable() });
 
-  const body = await req.json();
-  const parsed = updateSettingSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
-  }
-
+export async function PUT(req: Request) {
+  const a = await requireUser();
+  if ("res" in a) return a.res;
+  if (a.user.role !== "system_admin") return fail("الإعدادات لمدير النظام فقط", 403);
+  const p = schema.safeParse(await req.json().catch(() => null));
+  if (!p.success) return fail("بيانات غير صحيحة");
   const db = await getDb();
-  const existing = await db
-    .select()
-    .from(settings)
-    .where(eq(settings.key, parsed.data.key))
-    .limit(1);
-
-  const [updated] = await db
-    .update(settings)
-    .set({
-      value: parsed.data.value,
-      updatedBy: user.id,
-      updatedAt: new Date(),
-    })
-    .where(eq(settings.key, parsed.data.key))
-    .returning();
-
-  await recordAuditLog({
-    actorUserId: user.id,
-    entityType: "setting",
-    entityId: parsed.data.key,
-    action: "update",
-    oldValue: existing[0]?.value ?? null,
-    newValue: parsed.data.value,
-  });
-
-  return NextResponse.json({ setting: updated });
+  const [old] = await db.select().from(settings).where(eq(settings.key, p.data.key)).limit(1);
+  if (!old) return fail("الإعداد غير موجود", 404);
+  await db.update(settings).set({ value: p.data.value, updatedAt: new Date() }).where(eq(settings.key, p.data.key));
+  await audit({ actorUserId: a.user.id, entityType: "setting", entityId: p.data.key, action: "update", oldValue: old.value, newValue: p.data.value });
+  return NextResponse.json({ ok: true });
 }
