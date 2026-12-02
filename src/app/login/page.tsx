@@ -16,7 +16,7 @@ export default function LoginPage() {
     r.refresh();
   }
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0e2e36] p-4">
+    <div className="flex min-h-screen items-center justify-center bg-ink p-4">
       <form onSubmit={submit} className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-6 shadow-xl">
         <h1 className="text-lg font-bold">مغسلة كلين · متابعة خطة جوجل</h1>
         <p className="text-xs text-slate-500">ديسمبر 2026 · سجّل الدخول</p>

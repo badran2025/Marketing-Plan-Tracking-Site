@@ -40,6 +40,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 const patch = z.object({
   linkValues: z.record(z.string(), z.string().max(1000)).optional(),
   formData: z.record(z.string(), z.unknown()).optional(),
+  branchData: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
   note: z.string().max(3000).optional(),
   ownerUserId: z.number().int().nullable().optional(),
   approverUserId: z.number().int().nullable().optional(),
@@ -65,13 +66,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (body.approverUserId !== undefined) set.approverUserId = body.approverUserId;
     if (body.dueDate !== undefined) set.dueDate = body.dueDate;
   }
-  const touchesContent = body.linkValues !== undefined || body.formData !== undefined || body.note !== undefined;
+  const touchesContent = body.linkValues !== undefined || body.formData !== undefined || body.note !== undefined || body.branchData !== undefined;
   if (touchesContent) {
     const ctx = { status: d.inst.status, templateRole: d.tpl.role, ownerUserId: d.inst.ownerUserId, approverUserId: d.inst.approverUserId };
     if (!canWorkOn(u, ctx)) return fail("لا تملك صلاحية التعديل على هذه المهمة", 403);
     if (d.inst.status === "submitted" || d.inst.status === "approved") return fail("المهمة مُسلَّمة، لا يمكن تعديل بياناتها");
     if (body.linkValues) set.linkValues = body.linkValues;
     if (body.formData) set.formData = body.formData;
+    if (body.branchData) {
+      // a branch manager / staff member may only write their own branch's entry
+      const own = (u.role === "branch_manager" || u.role === "branch_staff") && u.branchId ? String(u.branchId) : null;
+      const incoming = own ? Object.fromEntries(Object.entries(body.branchData).filter(([k]) => k === own)) : body.branchData;
+      set.branchData = { ...(d.inst.branchData ?? {}), ...incoming };
+    }
     if (body.note !== undefined) set.note = body.note;
   }
   const db = await getDb();

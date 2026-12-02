@@ -51,3 +51,18 @@ describe("schedule", () => {
     expect(dueDatesFor({ recurrence: "event" })).toEqual([]);
   });
 });
+
+describe("per-branch breakdown", () => {
+  const links = [{ key: "receipt", label: "إيصال" }];
+  const fields = [{ key: "n", label: "العدد", type: "number" as const }];
+  const branches = [{ id: 1, name: "النزهة" }, { id: 2, name: "الدمام" }];
+  it("needs every branch complete", () => {
+    const m = missingForSubmit({ links, fields, linkValues: {}, formData: {}, perBranch: true, branches, branchData: { "1": { receipt: "https://a.co/x", n: 5 } } });
+    expect(m.length).toBe(2);
+    expect(m[0]).toContain("الدمام");
+  });
+  it("passes when all branches are filled", () => {
+    const bd = { "1": { receipt: "https://a.co/x", n: 5 }, "2": { receipt: "https://a.co/y", n: 3 } };
+    expect(missingForSubmit({ links, fields, linkValues: {}, formData: {}, perBranch: true, branches, branchData: bd })).toEqual([]);
+  });
+});

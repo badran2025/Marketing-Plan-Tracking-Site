@@ -93,24 +93,22 @@ export async function seedTemplates(db: Db) {
 
 /** Create every missing instance (idempotent). Never touches instances that already exist. */
 export async function generateInstances(db: Db): Promise<number> {
-  const [tpls, allBranches, allUsers] = await Promise.all([
+  // v2: a task that runs across branches is ONE task with a per-branch breakdown; drop the untouched per-branch copies made by v1
+  await db.execute(sql`delete from task_history where instance_id in (select id from task_instances where branch_id is not null and status = 'not_started' and note = '' and link_values = '{}'::jsonb and form_data = '{}'::jsonb)`);
+  await db.execute(sql`delete from task_instances where branch_id is not null and status = 'not_started' and note = '' and link_values = '{}'::jsonb and form_data = '{}'::jsonb`);
+  const [tpls, allUsers] = await Promise.all([
     db.select().from(taskTemplates).where(eq(taskTemplates.isActive, true)),
-    db.select().from(branches).where(eq(branches.isArchived, false)),
     db.select().from(users).where(eq(users.isActive, true)),
   ]);
-  const byRole = (role: UserRole, branchId?: number | null) =>
-    allUsers.find((u) => u.role === role && (branchId == null || u.branchId === branchId)) ?? allUsers.find((u) => u.role === role) ?? null;
+  const byRole = (role: UserRole) => allUsers.find((u) => u.role === role) ?? null;
 
   const rows: (typeof taskInstances.$inferInsert)[] = [];
   for (const t of tpls) {
     const dates = dueDatesFor(t);
-    const targets = t.perBranch ? allBranches.filter((b) => !t.branchSlugs?.length || t.branchSlugs.includes(b.slug)) : [null];
     for (const date of dates) {
-      for (const b of targets) {
-        const owner = t.defaultOwnerUserId ?? (t.role === "branch_manager" && b ? allUsers.find((u) => u.role === "branch_manager" && u.branchId === b.id)?.id ?? null : byRole(t.role)?.id ?? null);
-        const approver = t.defaultApproverUserId ?? byRole(t.followerRole)?.id ?? null;
-        rows.push({ templateId: t.id, branchId: b?.id ?? null, dueDate: date, ownerUserId: owner, approverUserId: approver });
-      }
+      const owner = t.defaultOwnerUserId ?? byRole(t.role)?.id ?? null;
+      const approver = t.defaultApproverUserId ?? byRole(t.followerRole)?.id ?? null;
+      rows.push({ templateId: t.id, branchId: null, dueDate: date, ownerUserId: owner, approverUserId: approver });
     }
   }
   let inserted = 0;
@@ -129,10 +127,19 @@ export async function runSeed() {
   return n;
 }
 
+const DATA_VERSION = 2;
+let seededOnce = false;
+
+/** Runs the idempotent seed once per server instance, and again whenever the data version bumps. */
 export async function ensureSeeded() {
+  if (seededOnce) return;
   const db = await getDb();
-  const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(taskInstances);
-  if (c === 0) await runSeed();
+  const [row] = await db.select().from(settings).where(eq(settings.key, "data_version")).limit(1);
+  if (!row || Number(row.value) < DATA_VERSION) {
+    await runSeed();
+    await db.insert(settings).values({ key: "data_version", value: DATA_VERSION, descriptionAr: "إصدار بيانات النظام (لا تعدله)" }).onConflictDoUpdate({ target: settings.key, set: { value: DATA_VERSION } });
+  }
+  seededOnce = true;
 }
 
 // `npm run db:seed`

@@ -121,6 +121,8 @@ export const taskInstances = pgTable(
     status: text("status").notNull().default("not_started").$type<TaskStatus>(),
     linkValues: jsonb("link_values").$type<Record<string, string>>().default({}),
     formData: jsonb("form_data").$type<Record<string, unknown>>().default({}),
+    /** per-branch breakdown for tasks that run across branches: { [branchId]: { [linkKey|fieldKey]: value } } */
+    branchData: jsonb("branch_data").$type<Record<string, Record<string, unknown>>>().default({}),
     note: text("note").default(""),
     blockedReason: text("blocked_reason").default(""),
     returnComment: text("return_comment").default(""),

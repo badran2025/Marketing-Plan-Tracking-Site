@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS task_instances (
   created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
   CONSTRAINT task_instances_unique UNIQUE NULLS NOT DISTINCT (template_id, due_date, branch_id)
 );
+ALTER TABLE task_instances ADD COLUMN IF NOT EXISTS branch_data JSONB DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_instances_due ON task_instances(due_date);
 CREATE INDEX IF NOT EXISTS idx_instances_status ON task_instances(status);
 CREATE TABLE IF NOT EXISTS task_history (

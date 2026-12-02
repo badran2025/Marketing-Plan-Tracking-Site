@@ -29,6 +29,7 @@ export interface TaskRow {
   approvedAt: string | null;
   linkValues: Record<string, string>;
   formData: Record<string, unknown>;
+  branchData: Record<string, Record<string, unknown>>;
   note: string;
   returnComment: string;
   blockedReason: string;
@@ -103,6 +104,7 @@ export async function listTasks(user: SessionUser, f: TaskFilters = {}): Promise
       approvedAt: taskInstances.approvedAt,
       linkValues: taskInstances.linkValues,
       formData: taskInstances.formData,
+      branchData: taskInstances.branchData,
       note: taskInstances.note,
       returnComment: taskInstances.returnComment,
       blockedReason: taskInstances.blockedReason,
@@ -120,6 +122,7 @@ export async function listTasks(user: SessionUser, f: TaskFilters = {}): Promise
     ...r,
     linkValues: r.linkValues ?? {},
     formData: r.formData ?? {},
+    branchData: r.branchData ?? {},
     note: r.note ?? "",
     returnComment: r.returnComment ?? "",
     blockedReason: r.blockedReason ?? "",
@@ -160,4 +163,10 @@ export async function templatesFor(role: UserRole | undefined, codes: string[]) 
   const db = await getDb();
   const all = await db.select().from(taskTemplates).where(eq(taskTemplates.isActive, true)).orderBy(asc(taskTemplates.sortOrder));
   return all.filter((t) => (role ? t.role === role : false) || codes.includes(t.code));
+}
+
+export async function branchesForTemplate(slugs: string[]) {
+  const db = await getDb();
+  const all = await db.select({ id: branches.id, name: branches.nameAr, slug: branches.slug }).from(branches).where(eq(branches.isArchived, false)).orderBy(asc(branches.id));
+  return all.filter((b) => !slugs.length || slugs.includes(b.slug)).map((b) => ({ id: b.id, name: b.name }));
 }

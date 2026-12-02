@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { TASK_STATUSES, taskHistory, taskInstances } from "@/db/schema";
 import { fail, requireUser } from "@/lib/api";
 import { checkTransition, missingForSubmit } from "@/lib/workflow";
-import { getTaskDetail } from "@/lib/tasks";
+import { getTaskDetail, branchesForTemplate } from "@/lib/tasks";
 import { audit, notify } from "@/lib/audit";
 
 const schema = z.object({ to: z.enum(TASK_STATUSES), comment: z.string().max(1500).optional() });
@@ -22,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const u = a.user;
 
   const missing = to === "submitted"
-    ? missingForSubmit({ links: d.tpl.links ?? [], fields: d.tpl.fields ?? [], linkValues: d.inst.linkValues ?? {}, formData: d.inst.formData ?? {} })
+    ? missingForSubmit({ links: d.tpl.links ?? [], fields: d.tpl.fields ?? [], linkValues: d.inst.linkValues ?? {}, formData: d.inst.formData ?? {}, perBranch: d.tpl.perBranch, branches: d.tpl.perBranch ? await branchesForTemplate(d.tpl.branchSlugs ?? []) : [], branchData: d.inst.branchData ?? {} })
     : undefined;
   const chk = checkTransition({
     to, actor: u, comment, missing,

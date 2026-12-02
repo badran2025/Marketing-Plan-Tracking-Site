@@ -17,7 +17,7 @@ export function GroupTab({ title, roles }: { title: string; roles: UserRole[] })
           ))}
         </div>
       )}
-      <div className="rounded-xl bg-[#0e2e36] p-4 text-white">
+      <div className="rounded-xl bg-ink p-4 text-white">
         <h2 className="font-bold">{ROLE_LABELS[active]}</h2>
         <p className="mt-1 text-sm text-teal-100">{g?.goal}</p>
         <p className="mt-1 text-xs text-teal-200">المتابعة: {g?.supervisor} · المدة: من 2 إلى 31 ديسمبر 2026</p>

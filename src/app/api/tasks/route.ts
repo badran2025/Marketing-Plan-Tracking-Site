@@ -22,5 +22,5 @@ export async function GET(req: Request) {
     approverUserId: num("approver"),
   });
   const templates = await templatesFor(roleFilter, [...new Set(tasks.map((t) => t.code))]);
-  return NextResponse.json({ tasks, templates });
+  return NextResponse.json({ tasks, templates, me: { role: a.user.role, branchId: a.user.branchId } });
 }

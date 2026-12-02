@@ -75,25 +75,40 @@ export function isUrl(v: string): boolean {
   }
 }
 
-/** What is missing from a submission, based on the template's required links and fields. */
+type Missing = { links: LinkDef[]; fields: FieldDef[]; values: Record<string, unknown>; prefix?: string };
+
+function missingIn({ links, fields, values, prefix = "" }: Missing): string[] {
+  const out: string[] = [];
+  for (const l of links) {
+    const v = String(values[l.key] ?? "").trim();
+    if (l.required !== false && !v) out.push(`${prefix}رابط: ${l.label}`);
+    else if (v && !isUrl(v)) out.push(`${prefix}رابط غير صحيح: ${l.label}`);
+  }
+  for (const f of fields) {
+    const v = values[f.key];
+    const empty = v === undefined || v === null || v === "" || (f.type === "checkbox" && v !== true);
+    if (f.required !== false && empty) out.push(`${prefix}${f.label}`);
+  }
+  return out;
+}
+
+/**
+ * What is missing from a submission. A task that runs across branches ("perBranch") needs every
+ * required link/field filled for every branch; any other task needs them once.
+ */
 export function missingForSubmit(p: {
   links: LinkDef[];
   fields: FieldDef[];
   linkValues: Record<string, string>;
   formData: Record<string, unknown>;
+  perBranch?: boolean;
+  branches?: { id: number; name: string }[];
+  branchData?: Record<string, Record<string, unknown>>;
 }): string[] {
-  const out: string[] = [];
-  for (const l of p.links) {
-    const v = (p.linkValues[l.key] || "").trim();
-    if (l.required !== false && !v) out.push(`رابط: ${l.label}`);
-    else if (v && !isUrl(v)) out.push(`رابط غير صحيح: ${l.label}`);
+  if (p.perBranch) {
+    return (p.branches ?? []).flatMap((b) => missingIn({ links: p.links, fields: p.fields, values: p.branchData?.[String(b.id)] ?? {}, prefix: `${b.name} ← ` }));
   }
-  for (const f of p.fields) {
-    const v = p.formData[f.key];
-    const empty = v === undefined || v === null || v === "" || (f.type === "checkbox" && v !== true);
-    if (f.required !== false && empty) out.push(f.label);
-  }
-  return out;
+  return missingIn({ links: p.links, fields: p.fields, values: { ...p.formData, ...p.linkValues } });
 }
 
 export function isOverdue(dueDate: string, status: TaskStatus, today: string): boolean {
