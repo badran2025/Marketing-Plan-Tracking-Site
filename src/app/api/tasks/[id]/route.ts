@@ -132,3 +132,44 @@ export async function PATCH(
 
   return NextResponse.json({ task: updated });
 }
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+
+  const canDelete = [
+    "system_admin",
+    "admin_manager",
+    "marketing_manager",
+    "operations_manager",
+  ].includes(user.role);
+  if (!canDelete) {
+    return NextResponse.json({ error: "لا تملك صلاحية حذف المهام" }, { status: 403 });
+  }
+
+  const { id } = await context.params;
+  const taskId = Number(id);
+  if (!taskId) return NextResponse.json({ error: "معرف غير صالح" }, { status: 400 });
+
+  const db = await getDb();
+  const [existing] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  if (!existing) return NextResponse.json({ error: "المهمة غير موجودة" }, { status: 404 });
+
+  await db
+    .update(tasks)
+    .set({ isArchived: true, updatedAt: new Date() })
+    .where(eq(tasks.id, taskId));
+
+  await recordAuditLog({
+    actorUserId: user.id,
+    entityType: "task",
+    entityId: taskId,
+    action: "archive_delete",
+    oldValue: { code: existing.code, titleAr: existing.titleAr },
+  });
+
+  return NextResponse.json({ ok: true });
+}
