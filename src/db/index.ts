@@ -178,10 +178,17 @@ export async function getDb(): Promise<DbInstance> {
     return db;
   }
 
-  // Local zero-config PostgreSQL via PGlite
-  const dataDir = path.join(process.cwd(), "data", "pglite");
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+  // Local / ephemeral fallback when DATABASE_URL is not configured
+  let dataDir = path.join(process.cwd(), "data", "pglite");
+  try {
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+  } catch {
+    dataDir = path.join("/tmp", "kleen-pglite");
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
   }
   if (!globalForDb.__kleenPglite) {
     globalForDb.__kleenPglite = new PGlite(dataDir);
