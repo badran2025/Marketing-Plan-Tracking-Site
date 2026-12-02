@@ -135,6 +135,19 @@ export const taskHistory = pgTable("task_history", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const taskAttachments = pgTable("task_attachments", {
+  id: serial("id").primaryKey(),
+  taskId: integer("task_id")
+    .notNull()
+    .references(() => tasks.id),
+  fileName: text("file_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  dataBase64: text("data_base64").notNull(),
+  uploadedBy: integer("uploaded_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const weeklyDeliverables = pgTable("weekly_deliverables", {
   id: serial("id").primaryKey(),
   code: text("code").notNull().unique(),
