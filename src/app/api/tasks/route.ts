@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ROLES, type UserRole } from "@/db/schema";
 import { requireUser } from "@/lib/api";
-import { listTasks } from "@/lib/tasks";
+import { listTasks, templatesFor } from "@/lib/tasks";
 
 export async function GET(req: Request) {
   const a = await requireUser();
@@ -9,8 +9,9 @@ export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const role = sp.get("role");
   const num = (k: string) => (sp.get(k) ? Number(sp.get(k)) : undefined);
+  const roleFilter = role && (ROLES as readonly string[]).includes(role) ? (role as UserRole) : undefined;
   const tasks = await listTasks(a.user, {
-    role: role && (ROLES as readonly string[]).includes(role) ? (role as UserRole) : undefined,
+    role: roleFilter,
     status: sp.get("status") || undefined,
     from: sp.get("from") || undefined,
     to: sp.get("to") || undefined,
@@ -20,5 +21,6 @@ export async function GET(req: Request) {
     ownerUserId: num("owner"),
     approverUserId: num("approver"),
   });
-  return NextResponse.json({ tasks });
+  const templates = await templatesFor(roleFilter, [...new Set(tasks.map((t) => t.code))]);
+  return NextResponse.json({ tasks, templates });
 }

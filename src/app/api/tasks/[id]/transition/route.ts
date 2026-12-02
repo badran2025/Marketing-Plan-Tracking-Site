@@ -44,7 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const label = `${d.tpl.code} · ${d.tpl.titleAr}`;
   if (to === "submitted") await notify(d.inst.approverUserId, "مهمة بانتظار اعتمادك", label, `/approvals`);
-  if (to === "approved") await notify(d.inst.ownerUserId, "تم اعتماد مهمتك", label, `/tasks?open=${id}`);
-  if (to === "returned") await notify(d.inst.ownerUserId, "مهمتك مرتجعة للتعديل", `${label}\n${comment}`, `/tasks?open=${id}`);
+  if (to === "approved") await notify(d.inst.ownerUserId, "تم اعتماد مهمتك", label, `/tasks?code=${d.tpl.code}&from=${d.inst.dueDate}&to=${d.inst.dueDate}`);
+  if (to === "returned") await notify(d.inst.ownerUserId, "مهمتك مرتجعة للتعديل", `${label}\n${comment}`, `/tasks?code=${d.tpl.code}&from=${d.inst.dueDate}&to=${d.inst.dueDate}`);
   return NextResponse.json({ ok: true });
 }

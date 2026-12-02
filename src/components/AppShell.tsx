@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bell, LogOut } from "lucide-react";
-import { ROLE_LABELS, ROLE_TABS } from "@/lib/constants";
+import { GROUP_HEAD, ROLE_GROUPS, ROLE_LABELS } from "@/lib/constants";
 import type { UserRole } from "@/db/schema";
 import { api } from "./ui";
 
@@ -31,7 +31,7 @@ export function AppShell({ user, children }: { user: NavUser; children: React.Re
     { href: "/tasks", label: "مهامي" },
     { href: "/approvals", label: "الاعتماد" },
     { href: "/weekly", label: "تسليمات الأحد" },
-    ...(seeAll ? ROLE_TABS.map((t) => ({ href: `/roles/${t.slug}`, label: ROLE_LABELS[t.role] })) : ROLE_TABS.filter((t) => t.role === user.role).map((t) => ({ href: `/roles/${t.slug}`, label: "تاب دوري" }))),
+    ...ROLE_GROUPS.filter((g) => seeAll || GROUP_HEAD[g.slug] === user.role || g.roles.includes(user.role)).map((g) => ({ href: `/roles/${g.slug}`, label: g.title })),
     { href: "/branches", label: "الفروع" },
     ...(seeAll ? [{ href: "/admin", label: "الإدارة" }] : []),
   ];

@@ -77,7 +77,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const db = await getDb();
   await db.update(taskInstances).set(set).where(and(eq(taskInstances.id, id)));
   await audit({ actorUserId: u.id, entityType: "task", entityId: id, action: touchesAssignment ? "reassign" : "save", oldValue: { owner: d.inst.ownerUserId, approver: d.inst.approverUserId, due: d.inst.dueDate }, newValue: body });
-  if (body.ownerUserId) await notify(body.ownerUserId, "مهمة جديدة مسندة إليك", `${d.tpl.code} · ${d.tpl.titleAr}`, `/tasks?open=${id}`);
-  if (body.approverUserId) await notify(body.approverUserId, "تم تعيينك معتمدًا لمهمة", `${d.tpl.code} · ${d.tpl.titleAr}`, `/tasks?open=${id}`);
+  if (body.ownerUserId) await notify(body.ownerUserId, "مهمة جديدة مسندة إليك", `${d.tpl.code} · ${d.tpl.titleAr}`, `/tasks?code=${d.tpl.code}&from=${d.inst.dueDate}&to=${d.inst.dueDate}`);
+  if (body.approverUserId) await notify(body.approverUserId, "تم تعيينك معتمدًا لمهمة", `${d.tpl.code} · ${d.tpl.titleAr}`, `/tasks?code=${d.tpl.code}&from=${d.inst.dueDate}&to=${d.inst.dueDate}`);
   return NextResponse.json({ ok: true });
 }

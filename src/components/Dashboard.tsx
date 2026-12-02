@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ROLE_LABELS, ROLE_TABS } from "@/lib/constants";
+import { ROLE_GROUPS, ROLE_LABELS } from "@/lib/constants";
 import { formatArDate } from "@/lib/dates";
 import type { TaskRow } from "@/lib/tasks";
 import { api, Card, Kpi, Progress, StatusBadge } from "./ui";
@@ -17,7 +17,7 @@ export function Dashboard({ name }: { name: string }) {
   const [d, setD] = useState<D | null>(null);
   useEffect(() => { api<D>("/api/dashboard").then(setD); }, []);
   if (!d) return <div className="p-6 text-sm text-slate-500">جاري التحميل…</div>;
-  const slug = (role: string) => ROLE_TABS.find((t) => t.role === role)?.slug;
+  const slug = (role: string) => ROLE_GROUPS.find((g) => g.roles.includes(role as never))?.slug;
   return (
     <div className="space-y-4">
       <div>
@@ -65,7 +65,7 @@ function List({ rows, empty }: { rows: TaskRow[]; empty: string }) {
     <ul className="divide-y divide-slate-100">
       {rows.map((t) => (
         <li key={t.id}>
-          <Link href={`/tasks?open=${t.id}`} className="flex items-center justify-between gap-2 py-1.5 text-sm hover:bg-slate-50">
+          <Link href={`/tasks?code=${t.code}&from=${t.dueDate}&to=${t.dueDate}`} className="flex items-center justify-between gap-2 py-1.5 text-sm hover:bg-slate-50">
             <span><span className="ml-1 font-mono text-[11px] text-slate-400">{t.code}</span>{t.titleAr}{t.branchName ? ` · ${t.branchName}` : ""}</span>
             <StatusBadge status={t.status} overdue={t.overdue} />
           </Link>

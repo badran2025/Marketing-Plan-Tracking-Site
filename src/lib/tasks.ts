@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { branches, taskInstances, taskTemplates, users, type TaskStatus, type UserRole } from "@/db/schema";
 import { isSeeAll, type SessionUser } from "./auth";
 import { todayRiyadh } from "./dates";
-import { isOverdue } from "./workflow";
+import { canApproveTask, canReassign, canWorkOn, isOverdue } from "./workflow";
 
 export interface TaskRow {
   id: number;
@@ -27,6 +27,12 @@ export interface TaskRow {
   approverName: string | null;
   submittedAt: string | null;
   approvedAt: string | null;
+  linkValues: Record<string, string>;
+  formData: Record<string, unknown>;
+  note: string;
+  returnComment: string;
+  blockedReason: string;
+  can: { work: boolean; approve: boolean; reassign: boolean };
 }
 
 export interface TaskFilters {
@@ -95,6 +101,11 @@ export async function listTasks(user: SessionUser, f: TaskFilters = {}): Promise
       approverName: approver.nameAr,
       submittedAt: taskInstances.submittedAt,
       approvedAt: taskInstances.approvedAt,
+      linkValues: taskInstances.linkValues,
+      formData: taskInstances.formData,
+      note: taskInstances.note,
+      returnComment: taskInstances.returnComment,
+      blockedReason: taskInstances.blockedReason,
       sortOrder: taskTemplates.sortOrder,
     })
     .from(taskInstances)
@@ -107,6 +118,16 @@ export async function listTasks(user: SessionUser, f: TaskFilters = {}): Promise
 
   return rows.map(({ sortOrder: _s, ...r }) => ({
     ...r,
+    linkValues: r.linkValues ?? {},
+    formData: r.formData ?? {},
+    note: r.note ?? "",
+    returnComment: r.returnComment ?? "",
+    blockedReason: r.blockedReason ?? "",
+    can: {
+      work: canWorkOn(user, { status: r.status, templateRole: r.role, ownerUserId: r.ownerUserId, approverUserId: r.approverUserId }),
+      approve: canApproveTask(user, { status: r.status, templateRole: r.role, ownerUserId: r.ownerUserId, approverUserId: r.approverUserId }),
+      reassign: canReassign(user),
+    },
     submittedAt: r.submittedAt ? r.submittedAt.toISOString() : null,
     approvedAt: r.approvedAt ? r.approvedAt.toISOString() : null,
     overdue: isOverdue(r.dueDate, r.status, today),
@@ -132,4 +153,11 @@ export async function usersMap(ids: number[]) {
   const db = await getDb();
   const rows = await db.select({ id: users.id, n: users.nameAr }).from(users).where(inArray(users.id, ids));
   return new Map(rows.map((r) => [r.id, r.n]));
+}
+
+/** Templates to show alongside tasks: every template of the filtered role (even event-only ones) plus any referenced by the rows. */
+export async function templatesFor(role: UserRole | undefined, codes: string[]) {
+  const db = await getDb();
+  const all = await db.select().from(taskTemplates).where(eq(taskTemplates.isActive, true)).orderBy(asc(taskTemplates.sortOrder));
+  return all.filter((t) => (role ? t.role === role : false) || codes.includes(t.code));
 }

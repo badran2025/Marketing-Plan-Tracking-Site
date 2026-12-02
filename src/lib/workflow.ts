@@ -53,6 +53,12 @@ export function checkTransition(p: {
     return { ok: true };
   }
 
+  // reopening a submitted/approved task: approver or system admin only
+  if (to === "in_progress" && (from === "submitted" || from === "approved")) {
+    if (!canApproveTask(actor, task)) return { ok: false, reason: "إعادة فتح المهمة للمعتمد أو مدير النظام فقط" };
+    return { ok: true };
+  }
+
   if (!canWorkOn(actor, task)) return { ok: false, reason: "لا تملك صلاحية التنفيذ على هذه المهمة" };
   if (!OWNER_NEXT[from].includes(to)) return { ok: false, reason: "هذا الانتقال غير مسموح من الحالة الحالية" };
   if (to === "blocked" && !comment?.trim()) return { ok: false, reason: "يجب توضيح سبب التوقف" };

@@ -1,11 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { RANKING_SUNDAYS, ROLE_LABELS } from "@/lib/constants";
 import { formatArShort } from "@/lib/dates";
 import type { TaskRow } from "@/lib/tasks";
 import { api, Card } from "./ui";
-import { TaskDrawer } from "./TaskDrawer";
 
 function agg(list: TaskRow[]) {
   if (!list.length) return { cls: "bg-slate-50 text-slate-300", text: "—" };
@@ -21,8 +20,6 @@ function agg(list: TaskRow[]) {
 
 export function WeeklyMatrix() {
   const [rows, setRows] = useState<TaskRow[]>([]);
-  const [open, setOpen] = useState<number | null>(null);
-  const router = useRouter();
   const load = () => api<{ tasks: TaskRow[] }>("/api/tasks?weekly=1").then((r) => setRows(r.tasks ?? []));
   useEffect(() => { load(); }, []);
   const codes = [...new Map(rows.map((r) => [r.code, r])).values()];
@@ -47,7 +44,7 @@ export function WeeklyMatrix() {
                     const a = agg(list);
                     return (
                       <td key={d} className="p-1 text-center">
-                        <button onClick={() => (list.length === 1 ? setOpen(list[0].id) : router.push(`/tasks?code=${c.code}`))} className={`w-full rounded-lg px-2 py-1.5 text-xs font-semibold ${a.cls}`}>{a.text}</button>
+                        <Link href={`/tasks?code=${c.code}&from=${d}&to=${d}`} className={`block w-full rounded-lg px-2 py-1.5 text-xs font-semibold ${a.cls}`}>{a.text}</Link>
                       </td>
                     );
                   })}
@@ -57,7 +54,6 @@ export function WeeklyMatrix() {
           </table>
         </div>
       </Card>
-      {open && <TaskDrawer id={open} onClose={() => setOpen(null)} onChanged={load} />}
     </div>
   );
 }

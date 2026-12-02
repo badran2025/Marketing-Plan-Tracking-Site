@@ -20,17 +20,22 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   system_admin: "مدير النظام",
 };
 
-/** URL slug for each role tab, in the build order agreed with the owner */
-export const ROLE_TABS: { slug: string; role: UserRole }[] = [
-  { slug: "admin-manager", role: "admin_manager" },
-  { slug: "operations", role: "operations_manager" },
-  { slug: "branch-managers", role: "branch_manager" },
-  { slug: "branch-staff", role: "branch_staff" },
-  { slug: "delivery", role: "delivery_staff" },
-  { slug: "customer-service", role: "customer_service" },
-  { slug: "marketing", role: "marketing_manager" },
-  { slug: "social-media", role: "social_media" },
-  { slug: "media-buyers", role: "media_buyer" },
+/** Top-level tabs. Operations contains branch managers/staff/delivery; Marketing contains social media/media buyers. */
+export const ROLE_GROUPS: { slug: string; title: string; roles: UserRole[] }[] = [
+  { slug: "admin-manager", title: "المدير الإداري", roles: ["admin_manager"] },
+  { slug: "operations", title: "مدير التشغيل", roles: ["operations_manager", "branch_manager", "branch_staff", "delivery_staff"] },
+  { slug: "customer-service", title: "خدمة العملاء", roles: ["customer_service"] },
+  { slug: "marketing", title: "الماركتنج مانجر", roles: ["marketing_manager", "social_media", "media_buyer"] },
+];
+/** the role that supervises (sees every sub-section of) a group */
+export const GROUP_HEAD: Record<string, UserRole> = { operations: "operations_manager", marketing: "marketing_manager" };
+
+export const WEEKS: { key: string; label: string; from: string; to: string }[] = [
+  { key: "w1", label: "الأسبوع 1 (حتى 6 ديسمبر)", from: "2026-11-29", to: "2026-12-06" },
+  { key: "w2", label: "الأسبوع 2 (7–13)", from: "2026-12-07", to: "2026-12-13" },
+  { key: "w3", label: "الأسبوع 3 (14–20)", from: "2026-12-14", to: "2026-12-20" },
+  { key: "w4", label: "الأسبوع 4 (21–27)", from: "2026-12-21", to: "2026-12-27" },
+  { key: "w5", label: "الختام (28–31)", from: "2026-12-28", to: "2026-12-31" },
 ];
 
 export const ROLE_GOALS: Record<string, { goal: string; supervisor: string }> = {

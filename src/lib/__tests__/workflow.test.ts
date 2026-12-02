@@ -21,7 +21,6 @@ describe("workflow", () => {
   });
   it("blocked needs reason; approved is final", () => {
     expect(checkTransition({ to: "blocked", actor: { id: 5, role: "customer_service" }, task: task("in_progress") }).ok).toBe(false);
-    expect(checkTransition({ to: "in_progress", actor: { id: 5, role: "customer_service" }, task: task("approved") }).ok).toBe(false);
   });
   it("submission requires the exact links and fields", () => {
     const links = [{ key: "sheet", label: "شيت الردود" }];
@@ -29,6 +28,11 @@ describe("workflow", () => {
     expect(missingForSubmit({ links, fields, linkValues: {}, formData: {} }).length).toBe(2);
     expect(missingForSubmit({ links, fields, linkValues: { sheet: "not a url" }, formData: { n: 3 } })[0]).toContain("غير صحيح");
     expect(missingForSubmit({ links, fields, linkValues: { sheet: "https://x.co/a" }, formData: { n: 0 } })).toEqual([]);
+  });
+  it("reopen is for approver/sysadmin only", () => {
+    expect(checkTransition({ to: "in_progress", actor: { id: 5, role: "customer_service" }, task: task("approved") }).ok).toBe(false);
+    expect(checkTransition({ to: "in_progress", actor: { id: 9, role: "admin_manager" }, task: task("approved") }).ok).toBe(true);
+    expect(checkTransition({ to: "in_progress", actor: { id: 1, role: "system_admin" }, task: task("submitted") }).ok).toBe(true);
   });
   it("overdue", () => {
     expect(isOverdue("2026-12-05", "in_progress", "2026-12-06")).toBe(true);
